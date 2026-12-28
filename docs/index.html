@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" data-web>
+<head>
+<meta charset="utf-8">
+<title>Lyric reader</title>
+<meta name="claude:search" content="A personal book reader that shows a PDF one sentence at a time, like synced song lyrics, with the current sentence bold and its neighbours paler. Drop in PDF books, swipe a sentence right to save it to that book's notes or left to remove it, and track progress. Dark graphite look with a clay accent, floating covers and translucent note bubbles. Tapping the page hides the menu. Also: ebook reader, PDF reader, reading tracker, highlights and book notes.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a1917">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reader">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" type="image/png" href="icons/192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <section id="library" hidden>
+    <p id="install" hidden></p>
+    <header class="band" id="hero"></header>
+    <div class="wrap">
+      <div class="row"><h2>Your books</h2></div>
+      <div class="shelf" id="shelf"></div>
+      <p class="fine" id="where"></p>
+      <button class="ghost" id="backup" hidden>Save a backup</button>
+    </div>
+  </section>
+
+  <section id="read" hidden>
+    <header class="top">
+      <span id="pageNow"></span>
+      <div class="tools"><button id="rateB" aria-label="Reading speed" hidden></button><button id="playB" aria-label="Read aloud"><svg viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 001.2.7l10.6-6.8a.8.8 0 000-1.4L9.2 4.5A.8.8 0 008 5.2z"/><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button><button id="seekB" aria-label="Search this book or scan a page"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+      <button id="ring" aria-label="Reading progress and jump to page">
+        <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="arc" cx="22" cy="22" r="19" pathLength="100"/></svg>
+        <b id="pct"></b>
+      </button></div>
+    </header>
+    <div id="lines" tabindex="0" aria-label="Book text"></div>
+  </section>
+
+  <section id="notes" hidden></section>
+</main>
+
+<nav aria-label="Main">
+  <a href="#library"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M14.5 5l4.5 14.5"/></svg>Library</a>
+  <a href="#read"><svg viewBox="0 0 24 24"><path d="M4 6h10M4 12h16M4 18h12"/></svg>Reading</a>
+  <a href="#notes"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-5-6 5z"/></svg>Notes</a>
+</nav>
+<button id="showBar" aria-label="Show the menu bar"><span id="pageLow"></span></button>
+
+<input type="file" id="pdf" accept="application/pdf,.pdf,application/json,.json" multiple hidden>
+<input type="file" id="img" accept="image/*" hidden>
+<div id="drop" hidden><p>Drop it here to add it</p></div>
+<div id="toast" role="status" hidden><span></span><button></button></div>
+
+<dialog id="busy"><h3 id="busyT">Adding book</h3><p id="busyP"></p><div class="bar"><i id="busyB"></i></div></dialog>
+<dialog id="jump">
+  <h3>Jump to page <output id="jumpN"></output></h3>
+  <input type="range" id="jumpR" min="1" aria-label="Page">
+  <h3>Text size</h3>
+  <input type="range" id="size" min="20" max="40" step="2" aria-label="Text size">
+  <h3>Read aloud</h3>
+  <div class="rows"><label class="row1">Voice<select id="voice"></select></label><label class="row1">Speed<select id="rate"></select></label></div>
+  <div class="acts"><button class="fill" data-close>Done</button></div>
+</dialog>
+<dialog id="seek" aria-label="Find in this book">
+  <div class="row1 field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="seekQ" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Words or page" aria-label="Words or a page number"><button data-close>Done</button></div>
+  <button class="row1" id="scanB"><svg viewBox="0 0 24 24"><path d="M4 8V6.5A2.5 2.5 0 016.5 4H8M16 4h1.5A2.5 2.5 0 0120 6.5V8M20 16v1.5a2.5 2.5 0 01-2.5 2.5H16M8 20H6.5A2.5 2.5 0 014 17.5V16M8 9.5h8M8 12.5h8M8 15.5h5"/></svg><span>Scan a page<small>Take a photo of the printed book</small></span></button>
+  <p id="seekM" role="status"></p>
+  <div class="bar" id="seekP" hidden><i></i></div>
+  <div id="seekL"></div>
+</dialog>
+<input type="file" id="shot" accept="image/*" capture="environment" hidden>
+<dialog id="menu"><div class="cover" id="menuC"><img id="menuI" alt=""></div><div class="rows" id="menuL"></div></dialog>
+
+<dialog id="art" aria-label="Change cover">
+  <div class="cover big" tabindex="-1" autofocus><img id="artI" alt="Cover preview"></div>
+  <p id="artM" role="status"></p>
+  <div class="rows">
+    <div class="row1"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="artQ" type="text" autocomplete="off" enterkeyhint="search" aria-label="Search words"><a id="artG" target="_blank" rel="noopener">Google</a></div>
+    <div class="row1"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="3"/><path d="M9 5V3.5h6V5M12 10v6M9 13h6"/></svg><div id="artP" contenteditable="true" role="textbox" aria-label="Paste a picture here" data-hint="Hold here to paste"></div></div>
+    <button class="row1" id="artF"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3.5 2.5L16 12l5 4.5"/></svg>Choose from photos</button>
+    <button class="row1" id="artO"><svg viewBox="0 0 24 24"><path d="M5 9h9a5 5 0 010 10H9M5 9l4-4M5 9l4 4"/></svg>Back to the PDF’s cover</button>
+  </div>
+  <div class="pair"><button class="ghost" data-close>Cancel</button><button class="fill" id="artS">Use this cover</button></div>
+</dialog>
+<dialog id="share">
+  <div class="cover big"><img id="shareI" alt=""></div>
+  <h3 tabindex="-1" autofocus id="shareT"></h3>
+  <p id="shareM" role="status"></p>
+  <input id="shareL" readonly aria-label="Link to this book" hidden>
+  <div class="acts" id="shareA"></div>
+</dialog>
+
+<script src="text.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
