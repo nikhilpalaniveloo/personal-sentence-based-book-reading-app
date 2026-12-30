@@ -489,7 +489,7 @@ $('jumpR').oninput = e => { $('jumpN').value = e.target.value; const i = R.p.fin
 $('size').oninput = e => { pref('size', e.target.value); root.style.setProperty('--size', e.target.value + 'px'); go(R.i, 0); };
 root.style.setProperty('--size', (pref('size') || 28) + 'px');
 
-/* ---------- read aloud: this device's voices, or Claude's where the app offers them ---------- */
+/* ---------- read aloud: a natural reader made on this device, the device's own voices, or Claude's ---------- */
 const synth = self.speechSynthesis, RATES = [.8, 1, 1.2, 1.5, 1.8];
 const A = {on: false, i: -1, run: 0, moved: false, claude: null, keep: [], beat: 0};
 const rateNow = () => +pref('rate') || 1, rateName = r => r + '×';
@@ -500,10 +500,11 @@ function deviceVoices() {
   return all.filter(v => /^en/i.test(v.lang) || v.lang.toLowerCase().startsWith(tongue)).filter(v => !ODD.test(v.name))
     .sort((a, b) => NICE.test(b.name) - NICE.test(a.name) || b.localService - a.localService || (b.lang === navigator.language) - (a.lang === navigator.language) || b.default - a.default);
 }
-const voiceNow = () => { const v = pref('voice') || ''; return v.startsWith('claude:') && !A.claude ? '' : v || (!synth && A.claude ? 'claude:buttery' : ''); };
+const voiceNow = () => { const v = pref('voice') || ''; return (v.startsWith('claude:') && !A.claude) || (v.startsWith('reader:') && !N.ready) ? '' : v || (!synth && A.claude ? 'claude:buttery' : ''); };
 function voiceList() {
   const opt = (v, t) => h('option', {value: v}, t), group = (t, ...o) => { const g = h('optgroup', {}, ...o); g.label = t; return g; };
-  $('voice').replaceChildren(...(synth ? [group('This device', opt('', 'Automatic'), ...deviceVoices().map(v => opt(v.voiceURI, v.name.replace(/^(Microsoft|Google) /, ''))))] : []),
+  $('naturalB').hidden = !N.can; $('naturalB').lastElementChild.textContent = N.ready ? 'Installed' : 'Get';
+  $('voice').replaceChildren(...(N.ready ? [group('Natural readers', ...READERS.map(x => opt('reader:' + x.id, x.name)))] : []), ...(synth ? [group('This device', opt('', 'Automatic'), ...deviceVoices().map(v => opt(v.voiceURI, v.name.replace(/^(Microsoft|Google) /, ''))))] : []),
     ...(A.claude ? [group('Claude', ...['Buttery', 'Airy', 'Glassy', 'Rounded'].map(n => opt('claude:' + n.toLowerCase(), 'Claude, ' + n.toLowerCase())))] : []));
   $('voice').value = voiceNow(); if ($('voice').selectedIndex < 0) $('voice').selectedIndex = 0;
   $('rate').replaceChildren(...RATES.map(x => opt(String(x), rateName(x)))); $('rate').value = String(rateNow());
@@ -519,17 +520,18 @@ function hush(msg) { // stop, keeping the place
   if (!A.on) return; A.on = false; A.run++; A.keep = []; clearInterval(A.watch); clearTimeout(A.wait);
   if (synth && (synth.speaking || synth.pending)) synth.cancel();
   if (A.useClaude) A.claude?.stop().catch(() => {});
-  playUI(); awake(false); if (msg) toast(msg);
+  N.stop(); playUI(); awake(false); if (msg) toast(msg);
 }
 function reach(k) { A.i = k; A.beat = Date.now(); if (!A.moved && !R.touch && Date.now() - (R.userAt || 0) > 700) go(k, 460); }
 function speakFrom(i) {
   if (!(i >= 0 && i < R.s.length)) return;
   const busy_ = synth && (synth.speaking || synth.pending), was = A.on && A.useClaude, run = ++A.run, v = voiceNow();
   A.on = true; A.i = i; A.moved = false; A.keep = []; A.beat = Date.now(); A.heard = false; clearInterval(A.watch); clearTimeout(A.wait);
-  if (busy_) synth.cancel();
+  if (busy_) synth.cancel(); N.stop();
   A.useClaude = v.startsWith('claude:'); playUI(); awake(true);
   if (was && !A.useClaude) A.claude.stop().catch(() => {});
   if (A.useClaude) return claudeFrom(i, run, v.slice(7));
+  if (v.startsWith('reader:')) return readerFrom(i, run, +v.slice(7));
   const voices = deviceVoices(), voice = voices.find(x => x.voiceURI === v) || voices[0], end = R.s.length - 1;
   const add = k => {
     if (k > end) return; const u = new SpeechSynthesisUtterance(R.s[k]); let begun = false;
@@ -560,15 +562,102 @@ function claudeFrom(i, run, voice) {
   A.onLine = id => { if (run !== A.run) return; const k = +id; reach(k); if (next - k < 5) hand(false); };
   hand(true);
 }
+/* The natural reader. Its voice is downloaded once and kept; speech is made in a worker, a few sentences ahead. */
+const READERS = [{id: 9, name: 'Arthur', about: 'Deep and unhurried'}, {id: 6, name: 'Victor', about: 'Very deep, a little quicker'}, {id: 5, name: 'Leo', about: 'Lively'}, {id: 4, name: 'June', about: 'Lower and even'}, {id: 0, name: 'Clara', about: 'Steady and clear'}, {id: 1, name: 'Poppy', about: 'High and bright'}];
+const PARTS = {'vector_estimator.onnx': 40686657, 'text_encoder.onnx': 27431318, 'vocoder.onnx': 25977132, 'ort-wasm-simd-threaded.wasm': 11210254, 'duration_predictor.onnx': 1521526, 'voices.bin': 517168, 'letters.bin': 262144, 'ort.wasm.min.mjs': 48259, 'ort-wasm-simd-threaded.mjs': 20856};
+const SHELF = 'reader-voice-1', AHEAD = 6;
+const N = {can: WEB && 'caches' in self && 'serviceWorker' in navigator, ready: false, live: false, made: new Map, who: -1, n: 0, asks: new Map, swapped: 0,
+  stop() { if (!N.live) return; N.live = false; N.el.pause(); N.el.onended = null; $('playB').classList.remove('wait'); }};
+const voiceUrl = f => new URL('voice/' + f, document.baseURI).href;
+async function readerCheck() {
+  if (!N.can) return; try { const c = await caches.open(SHELF); N.ready = (await Promise.all(Object.keys(PARTS).map(f => c.match(voiceUrl(f))))).every(Boolean); } catch { N.can = false; }
+}
+async function readerGet(tell, signal) {
+  const c = await caches.open(SHELF), total = Object.values(PARTS).reduce((a, b) => a + b); let done = 0;
+  for (const [f, size] of Object.entries(PARTS)) {
+    if (await c.match(voiceUrl(f))) { tell(done += size, total); continue; }
+    const res = await fetch(voiceUrl(f), {signal}); if (!res.ok) throw Error('missing ' + f);
+    const rd = res.body.getReader(), bits = []; let got = 0;
+    for (;;) { const {done: end, value} = await rd.read(); if (end) break; bits.push(value); got += value.length; tell(done + got, total); }
+    if (got !== size) throw Error('cut short ' + f);
+    await c.put(voiceUrl(f), new Response(new Blob(bits), {headers: {'content-type': /\.mjs$/.test(f) ? 'text/javascript' : /\.wasm$/.test(f) ? 'application/wasm' : 'application/octet-stream', 'content-length': String(size)}})); done += size;
+  }
+  N.ready = true;
+}
+function readerAsk(o) {
+  if (!N.w) {
+    N.w = new Worker(voiceUrl('worker.js'), {type: 'module'});
+    N.w.onmessage = ({data: d}) => { const j = N.asks.get(d.id); N.asks.delete(d.id); if (j) d.error ? j.no(Error(d.error)) : j.ok(d); };
+    N.w.onerror = e => { for (const j of N.asks.values()) j.no(Error(e.message || 'voice worker')); N.asks.clear(); N.w.terminate(); N.w = null; };
+  }
+  return new Promise((ok, no) => { const id = ++N.n; N.asks.set(id, {ok, no}); N.w.postMessage({id, ...o}); });
+}
+const forget = k => { const m = N.made.get(k); N.made.delete(k); m?.then(u => URL.revokeObjectURL(u), () => {}); };
+function make(k) {
+  let m = N.made.get(k); if (!m) { m = readerAsk({text: R.s[k], who: N.who, pace: 1}).then(d => URL.createObjectURL(new Blob([d.buf], {type: 'audio/wav'}))); m.catch(() => N.made.delete(k)); N.made.set(k, m); } return m;
+}
+const hushed = () => N.hushed ||= (() => { // one second of silence
+  const a = new Uint8Array(8044).fill(128), d = new DataView(a.buffer), put = (o, t) => [...t].forEach((c, i) => a[o + i] = c.charCodeAt(0));
+  put(0, 'RIFF'); d.setUint32(4, 8036, true); put(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); put(36, 'data'); d.setUint32(40, 8000, true);
+  return URL.createObjectURL(new Blob([a], {type: 'audio/wav'}));
+})();
+async function readerFrom(i, run, who) {
+  if (N.who !== who || N.book !== R.id) { for (const k of [...N.made.keys()]) forget(k); N.who = who; N.book = R.id; }
+  const el = N.el ||= new Audio(), mine = () => run === A.run && A.on, end = R.s.length - 1; N.live = true; el.onended = null;
+  const failed = e => { if (!mine()) return; console.warn('reader', e); hush(); toast('The natural reader could not start on this device', synth ? 'Use phone voice' : '', () => { pref('voice', ''); speakFrom(R.i); }); };
+  $('playB').classList.add('wait'); el.loop = true; el.src = hushed(); el.play().catch(() => {}); // starting inside the tap lets the real voice follow
+  const ahead = async k => { for (let j = k + 1; j <= Math.min(end, k + AHEAD) && mine(); j++) { try { await make(j); } catch { return; } if (A.i > k) return; } };
+  const say = async k => {
+    if (!mine()) return; if (k > end) return hush('That is the end of the book');
+    let slow = setTimeout(() => mine() && $('playB').classList.add('wait'), 250), url;
+    try { url = await make(k); } catch (e) { clearTimeout(slow); return failed(e); }
+    clearTimeout(slow); if (!mine()) return; $('playB').classList.remove('wait');
+    el.loop = false; el.onended = () => say(k + 1); el.src = url; el.defaultPlaybackRate = el.playbackRate = rateNow(); N.swapped = Date.now();
+    try { await el.play(); } catch (e) { if (mine() && e.name === 'NotAllowedError') hush('Tap play again to start reading'); else if (mine() && e.name !== 'AbortError') failed(e); return; }
+    if (!mine()) return; reach(k); for (const j of [...N.made.keys()]) if (j < k - 2 || j > k + AHEAD + 4) forget(j); ahead(k);
+  };
+  lockScreen(); say(i);
+  A.watch = setInterval(() => { if (mine() && el.paused && !el.ended && Date.now() - N.swapped > 3000 && !$('playB').classList.contains('wait')) hush(); }, 1500); // a call or unplugged headphones paused it
+}
+function lockScreen() {
+  const m = navigator.mediaSession, b = books.get(R.id); if (!m || !b) return;
+  try {
+    m.metadata = new MediaMetadata({title: b.title, artist: 'Reader', artwork: [{src: b.cover}]});
+    for (const [k, f] of [['play', () => { if (!A.on) speakFrom(R.i); }], ['pause', () => hush()], ['nexttrack', () => speakFrom(Math.min(R.s.length - 1, A.i + 1))], ['previoustrack', () => speakFrom(Math.max(0, A.i - 1))]]) m.setActionHandler(k, f);
+  } catch {}
+}
+let sampler = null, getting = null;
+function readerSheet(first) {
+  const d = $('natural'), mb = Math.round(Object.values(PARTS).reduce((a, b) => a + b) / 1e6); let pick = +((pref('voice') || '').startsWith('reader:') ? pref('voice').slice(7) : READERS[0].id);
+  const quiet = () => { sampler?.pause(); };
+  const draw = () => {
+    $('natM').textContent = N.ready ? 'Tap play to hear each one.' : `Tap play to hear each one. All six come in one ${mb} MB download, so Wi-Fi is best. After that they work offline.`;
+    $('natL').replaceChildren(...READERS.map(v => h('div', {className: 'voice'},
+      h('button', {className: 'row1', 'aria-pressed': String(v.id === pick), onclick: () => { pick = v.id; draw(); }}, h('span', {}, v.name, h('small', {}, v.about))),
+      h('button', {'aria-label': 'Hear ' + v.name, onclick: () => { hush(); quiet(); pick = v.id; draw(); sampler ||= new Audio(); sampler.src = voiceUrl(`samples/${v.id}.mp3`); sampler.play().catch(() => toast('The sample needs an internet connection')); }}, icon('M8 5.2v13.6l11-6.8z')))));
+    $('natGo').textContent = N.ready ? 'Use this reader' : 'Download'; $('natGo').disabled = false; $('natNo').textContent = first && !N.ready ? 'Use my phone’s voice' : 'Cancel'; $('natP').hidden = true;
+  };
+  const choose = () => { pref('voice', 'reader:' + pick); d.close(); if ($('jump').open) voiceList(); toast(`${READERS.find(v => v.id === pick).name} is your reader`); if (A.on) speakFrom(A.i); };
+  $('natGo').onclick = async () => {
+    if (N.ready) return choose(); quiet(); getting = new AbortController(); const g = getting;
+    $('natGo').disabled = true; $('natGo').textContent = 'Downloading…'; $('natNo').textContent = 'Stop'; $('natP').hidden = false;
+    try { await readerGet((a, t) => { $('natP').firstElementChild.style.width = a / t * 100 + '%'; $('natM').textContent = `${Math.round(a / 1e6)} of ${mb} MB. Keep this open.`; }, g.signal); getting = null; choose(); if (first) toast('Your reader is ready. Tap play.'); }
+    catch (e) { getting = null; if (!d.open) return; draw(); console.warn(e); $('natM').textContent = e.name === 'AbortError' ? 'Stopped. It carries on from there next time.' : e.name === 'QuotaExceededError' ? 'There is not enough free space on this device.' : 'The download was interrupted. Try again and it carries on from there.'; }
+  };
+  $('natNo').onclick = () => { if (getting) return getting.abort(); d.close(); if (first && !N.ready) play(); };
+  d.onclose = () => { quiet(); getting?.abort(); }; draw(); d.showModal();
+}
+$('naturalB').onclick = () => readerSheet(false);
+
 /* If you move while it reads, it carries on from where you are now */
 let followT;
 function follow() {
   if (!A.on) return; clearTimeout(followT);
   followT = setTimeout(() => { if (!A.on) return; if (R.touch || S) return follow(); if (R.i === A.i) { A.moved = false; return; } if (A.moved) speakFrom(R.i); else go(A.i); }, 450);
 }
-const play = () => { if (A.on) return hush(); if (!synth && !A.claude) return toast('This browser has no voices to read with'); if (R.i >= 0) speakFrom(R.i); };
+const play = () => { if (A.on) return hush(); if (N.can && !N.ready && !pref('reader-asked')) { pref('reader-asked', 1); return readerSheet(true); } if (!synth && !A.claude) return toast('This browser has no voices to read with'); if (R.i >= 0) speakFrom(R.i); };
 $('playB').onclick = play;
-const setRate = x => { pref('rate', x); playUI(); if (!A.on) return; if (A.useClaude) A.claude.setRate?.(Math.min(1.5, x)); else speakFrom(A.i); };
+const setRate = x => { pref('rate', x); playUI(); if (!A.on) return; if (A.useClaude) A.claude.setRate?.(Math.min(1.5, x)); else if (N.live) N.el.playbackRate = x; else speakFrom(A.i); };
 $('rateB').onclick = () => setRate(RATES[(RATES.indexOf(rateNow()) + 1) % RATES.length]);
 $('rate').onchange = e => setRate(+e.target.value);
 $('voice').onchange = e => { pref('voice', e.target.value); if (A.on) speakFrom(A.i); };
@@ -788,7 +877,7 @@ async function connect() {
 
 async function extras() {
   if (!WEB) { try { files = await window.claude?.use?.('downloads') || null; } catch {} return where(); }
-  navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); navigator.storage?.persist?.().catch(() => {});
+  readerCheck(); navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); navigator.storage?.persist?.().catch(() => {});
   const phone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (phone && !navigator.standalone) { $('install').hidden = false; $('install').textContent = 'Put this on your Home Screen before adding books: tap Share, then Add to Home Screen, and open it from there. Books added in the browser do not carry over.'; }
 }

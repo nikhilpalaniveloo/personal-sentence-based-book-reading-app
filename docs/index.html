@@ -62,8 +62,15 @@
   <h3>Text size</h3>
   <input type="range" id="size" min="20" max="40" step="2" aria-label="Text size">
   <h3>Read aloud</h3>
-  <div class="rows"><label class="row1">Voice<select id="voice"></select></label><label class="row1">Speed<select id="rate"></select></label></div>
+  <div class="rows"><button class="row1" id="naturalB" hidden>Natural readers<span></span></button><label class="row1">Voice<select id="voice"></select></label><label class="row1">Speed<select id="rate"></select></label></div>
   <div class="acts"><button class="fill" data-close>Done</button></div>
+</dialog>
+<dialog id="natural" aria-label="Choose a reader">
+  <h3 tabindex="-1" autofocus>Choose a reader</h3>
+  <p id="natM"></p>
+  <div class="rows" id="natL"></div>
+  <div class="bar" id="natP" hidden><i></i></div>
+  <div class="acts"><button class="fill" id="natGo"></button><button class="ghost" id="natNo"></button></div>
 </dialog>
 <dialog id="seek" aria-label="Find in this book">
   <div class="row1 field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="seekQ" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Words or page" aria-label="Words or a page number"><button data-close>Done</button></div>

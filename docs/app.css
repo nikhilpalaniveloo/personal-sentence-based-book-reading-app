@@ -100,6 +100,21 @@ button.cover.held{transform:scale(1.05)}
 #jump select{font:inherit;color:var(--clay-text);background:none;border:0;min-height:50px;max-width:200px;text-align:right;text-align-last:right;text-overflow:ellipsis;outline-offset:-4px}
 #jump option,#jump optgroup{background:#2b2a27;color:var(--ink)}
 
+#jump .row1 span{color:var(--clay-text)}
+#playB.wait svg{animation:wait 1s infinite alternate}
+@keyframes wait{to{opacity:.25}}
+#natM{text-align:center;color:var(--dim);font-size:15px;margin:8px 0 16px}
+#natL{border-radius:22px;background:#ffffff0f;overflow:hidden}
+.voice{display:flex;align-items:center;border-top:.5px solid #ffffff26}
+.voice:first-child{border:0}
+.voice .row1{flex:1;gap:12px;padding:6px 8px 6px 16px;min-height:58px;line-height:1.3}
+.voice small{display:block;font-size:14px;color:var(--dim)}
+.voice .row1::before{content:"";flex:none;width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 2px #ffffff4d}
+.voice .row1[aria-pressed=true]::before{box-shadow:inset 0 0 0 6px var(--clay)}
+.voice>button:last-child{flex:0 0 58px;min-height:58px;display:grid;place-items:center}
+.voice>button:last-child svg{width:22px;fill:var(--clay-text)}
+#natP{margin-top:18px}
+
 /* find in book */
 #seek{margin-top:max(12px,env(safe-area-inset-top));width:min(560px,calc(100vw - 20px));max-height:min(720px,calc(100% - 24px));padding:10px;border-radius:30px;overflow:hidden}
 #seek[open]{display:flex;flex-direction:column}
