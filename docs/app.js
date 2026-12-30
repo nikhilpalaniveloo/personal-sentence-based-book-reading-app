@@ -55,7 +55,7 @@ const GUIDE_TEXT = [
   [4, 'To add a book, drop a PDF anywhere in the app or tap the tile with the plus.'],
   [4, 'Its first page becomes the cover.'],
   [4, 'If the first page is plain, hold the book down in your library and pick a better one.'],
-  [4, 'Your saved sentences wait in Notes, grouped by book.'],
+  [4, 'Your saved sentences wait in Notes, grouped by book. Hold one and drop it on another to join them.'],
   [4, 'Now go and add something good.'],
 ];
 
@@ -74,6 +74,10 @@ const shelf = () => [...books.values()].sort((a, b) => Math.max(b.posAt || 0, b.
 const current = () => books.get(pref('book')) || shelf()[0];
 const pct = b => b.n > 1 ? Math.round(b.pos / (b.n - 1) * 100) : 0;
 const notesOf = id => [...notes.values()].filter(n => n.book === id).sort((a, b) => a.i - b.i);
+// Notes that were joined share a `g`. Each sentence stays its own note underneath, so it can always be separated again.
+const bundles = list => { const m = new Map; for (const n of list) { const k = n.g ? n.book + ' ' + n.g : n.id; m.has(k) ? m.get(k).push(n) : m.set(k, [n]); } return [...m.values()].map(v => v.sort((a, b) => a.i - b.i)); };
+const bundleOf = n => n.g ? notesOf(n.book).filter(x => x.g === n.g) : [n];
+const noteCount = id => plural(bundles(notesOf(id)).length, 'note');
 const cover = (b, fn, label) => h(fn ? 'button' : 'div', fn ? {className: 'cover', onclick: fn, 'aria-label': label || b.title} : {className: 'cover'}, h('img', {src: b.cover, alt: fn ? '' : 'Cover of ' + b.title, draggable: false}));
 
 /* ---------- library ---------- */
@@ -117,7 +121,7 @@ function menu(b, el) {
     item('photo', 'Change cover', () => coverSheet(b)),
     ...(b.id === 'guide' ? [] : [item('share', 'Share book', () => shareSheet(b))]),
     item('again', 'Start over', () => { setPos(b, 0); library(); }),
-    row('bin', 'Remove from library', () => { l.replaceChildren(item('bin', k ? `Remove book and ${plural(k, 'note')}` : 'Yes, remove it', () => removeBook(b), 'warn'), item('no', 'Keep it', () => {})); l.firstChild.focus({preventScroll: true}); }, 'warn'));
+    row('bin', 'Remove from library', () => { l.replaceChildren(item('bin', k ? `Remove book and ${noteCount(b.id)}` : 'Yes, remove it', () => removeBook(b), 'warn'), item('no', 'Keep it', () => {})); l.firstChild.focus({preventScroll: true}); }, 'warn'));
   if (m.open) return; m.showModal();
   const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight, gap = 16, lh = l.offsetHeight, lw = l.offsetWidth;
   const w = Math.min(r.width, (H - lh - gap - 40) / 1.5), ch = w * 1.5, top = Math.max(20, Math.min(r.top, H - 16 - lh - gap - ch)), left = r.left + (r.width - w) / 2;
@@ -152,7 +156,7 @@ const tidy = t => t.replace(/[^\p{L}\d ]+/gu, ' ').replace(/\s+/g, ' ').trim().s
 async function pack(b, all) {
   const t = await textOf(b); if (!t) throw Error('no text');
   const {id, title, pages, cover, added} = b, o = {id, title, pages, cover, s: t.s, p: t.p};
-  return all ? {...o, added, orig: b.orig || '', coverAt: b.coverAt || 1, pos: b.pos, posAt: b.posAt || 0, notes: notesOf(id).map(({i, text, page, mine, at}) => ({i, text, page, mine, at}))} : o;
+  return all ? {...o, added, orig: b.orig || '', coverAt: b.coverAt || 1, pos: b.pos, posAt: b.posAt || 0, notes: notesOf(id).map(({i, text, page, mine, at, g}) => ({i, text, page, mine, at, g}))} : o;
 }
 /* One file with one book to send, or with everything as a backup */
 async function fileSheet(list, all) {
@@ -178,7 +182,7 @@ async function unpack(file) {
     }
     const at = Math.min(s.length - 1, Math.max(0, num(x.pos) | 0)); if (num(x.posAt) > (b.posAt || 0) && b.n === s.length) Object.assign(b, {pos: at, posAt: x.posAt, page: p[at], last: s[at]});
     await save('books', b); pushBook(b, true);
-    for (const n of Array.isArray(x.notes) ? x.notes : []) { const id = b.id + '-' + (n.i | 0), old = notes.get(id); if (old && old.at >= num(n.at)) continue; putNote({id, book: b.id, i: n.i | 0, text: String(n.text), page: num(n.page, 1), mine: String(n.mine || ''), at: num(n.at, Date.now())}); extra++; }
+    for (const n of Array.isArray(x.notes) ? x.notes : []) { const id = b.id + '-' + (n.i | 0), old = notes.get(id); if (old && old.at >= num(n.at)) continue; putNote({id, book: b.id, i: n.i | 0, text: String(n.text), page: num(n.page, 1), mine: String(n.mine || ''), at: num(n.at, Date.now()), ...(/^[\w-]{1,90}$/.test(n.g) ? {g: n.g} : {})}); extra++; }
     pref('book', b.id);
   }
   return fresh ? `Added ${plural(fresh, 'book')}${extra ? ` and ${plural(extra, 'note')}` : ''}` : extra ? `Brought in ${plural(extra, 'note')}` : 'You already have everything in that file';
@@ -475,7 +479,7 @@ function keep(i) {
 }
 function unkeep(i, quiet) {
   const n = notes.get(R.id + '-' + i); if (!n) return toast('That sentence is not in your notes');
-  cutNote(n); R.els[i]?.classList.remove('kept'); if (!quiet) toast('Removed from notes', 'Undo', () => { putNote({...n, synced: false, at: Date.now()}); if (R.id === n.book) R.els[i]?.classList.add('kept'); });
+  const back = takeOut([n]); R.els[i]?.classList.remove('kept'); if (!quiet) toast('Removed from notes', 'Undo', () => { back(); if (R.id === n.book) R.els[i]?.classList.add('kept'); });
 }
 addEventListener('keydown', e => {
   if ($('read').hidden || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || !R.els.length) return;
@@ -762,33 +766,84 @@ $('shot').onchange = async e => {
 /* ---------- notes ---------- */
 const putNote = n => { save('notes', n); drop('dels', 'n-' + n.id); pushNote(n); };
 const cutNote = async n => { await drop('notes', n.id); await save('dels', {id: 'n-' + n.id}); flushDels(); };
-function noteRow(n, b) {
-  const t = h('textarea', {id: 'mine-' + n.id, rows: 1, value: n.mine || '', placeholder: 'What this means to you', 'aria-label': 'Your thoughts on this sentence'}); let w;
-  const store = () => { clearTimeout(w); const cur = notes.get(n.id); if (cur && cur.mine !== t.value) putNote({...cur, mine: t.value, at: Date.now()}); };
-  t.oninput = () => { clearTimeout(w); w = setTimeout(store, 700); }; t.onblur = store;
-  return h('article', {className: 'note'}, cover(b), h('div', {}, h('blockquote', {}, n.text),
-    h('a', {href: '#read', onclick: e => { e.preventDefault(); setPos(b, n.i); b.page = n.page; b.last = n.text; read(b.id); }}, 'Page ' + n.page), t),
-    h('button', {'aria-label': 'Remove this note', onclick: () => { cutNote(n); notesView(); toast('Removed from notes', 'Undo', () => { putNote({...notesFix(n), at: Date.now()}); notesView(); }); }}, '−'));
+// Runs a change to some notes and gives back a function that undoes it
+function undoable(list, fn) { const was = list.map(n => ({...n})); fn(); return () => { for (const n of was) putNote({...n, synced: false, at: Date.now()}); }; }
+const takeOut = ns => undoable([...new Set(ns.flatMap(bundleOf))], () => {
+  for (const n of ns) { const heir = n.mine && bundleOf(n).find(x => !ns.includes(x)); cutNote(n); if (heir) putNote({...notes.get(heir.id), mine: [n.mine, heir.mine].filter(Boolean).join('\n'), at: Date.now()}); } // your words stay with the rest of the note
+});
+function join(a, b) {
+  const all = [...a, ...b].sort((x, y) => x.i - y.i), g = (a[0].g || b[0].g || all[0].id), mine = [...new Set([a, b].sort((x, y) => x[0].i - y[0].i).flatMap(v => v.map(n => n.mine)).filter(Boolean))].join('\n');
+  return undoable(all, () => all.forEach((n, k) => putNote({...n, g, mine: k ? '' : mine, at: Date.now()})));
 }
-const notesFix = n => ({...n, synced: false});
+const separate = ns => undoable(ns, () => ns.forEach(n => { const {g, ...rest} = n; putNote({...rest, g: '', at: Date.now()}); }));
+function noteRow(ns, b) {
+  const n = ns[0], last = ns.at(-1), t = h('textarea', {id: 'mine-' + n.id, rows: 1, value: ns.map(x => x.mine).filter(Boolean).join('\n'), placeholder: 'What this means to you', 'aria-label': 'Your thoughts on this note'}); let w;
+  const first = t.value, store = () => { clearTimeout(w); if (t.value === (t.saved ?? first)) return; t.saved = t.value; ns.forEach((x, k) => { const cur = notes.get(x.id); if (cur && cur.mine !== (k ? '' : t.value)) putNote({...cur, mine: k ? '' : t.value, at: Date.now()}); }); };
+  t.oninput = () => { clearTimeout(w); w = setTimeout(store, 700); }; t.onblur = store;
+  const redo = (back, msg) => { notesView(); toast(msg, 'Undo', () => { back(); notesView(); }); };
+  const now = () => ns.map(x => notes.get(x.id)).filter(Boolean);
+  const row = h('article', {className: 'note'}, cover(b), h('div', {}, h('blockquote', {}, ns.map(x => x.text).join(' ')),
+    h('div', {className: 'links'}, h('a', {href: '#read', onclick: e => { e.preventDefault(); setPos(b, n.i); b.page = n.page; b.last = n.text; read(b.id); }}, n.page === last.page ? 'Page ' + n.page : `Pages ${n.page}–${last.page}`),
+      ns.length > 1 ? h('button', {onclick: () => { store(); redo(separate(now()), 'Separated'); }}, 'Separate') : null), t),
+    h('button', {'aria-label': 'Remove this note', onclick: () => { store(); redo(takeOut(now()), 'Removed from notes'); }}, '−'));
+  row._ns = now; return row;
+}
+
+/* Hold a note until it lifts, then drop it on another to join them */
+let D = null;
+function noteDrag(list) {
+  const cards = () => [...list.querySelectorAll('.note')], view = $('notes');
+  const lift = () => {
+    if (!D) return; D.on = true; document.activeElement?.blur(); getSelection()?.removeAllRanges(); D.el.classList.add('held'); list.classList.add('sorting'); D.top = view.scrollTop; move(); D.roll = requestAnimationFrame(roll);
+  };
+  const move = () => {
+    const dy = D.y - D.y0 + view.scrollTop - D.top; D.el.style.transform = `translate(${D.x - D.x0}px,${dy}px) scale(.96)`;
+    const hit = cards().find(c => { if (c === D.el) return false; const q = c.getBoundingClientRect(); return D.y > q.top && D.y < q.bottom && D.x > q.left - 20 && D.x < q.right + 20; }) || null;
+    if (hit !== D.hit) { D.hit?.classList.remove('target'); hit?.classList.add('target'); D.hit = hit; }
+  };
+  const roll = () => { // near the top or bottom edge the page scrolls along
+    if (!D?.on) return; const H = innerHeight, v = D.y < 110 ? (D.y - 110) / 9 : D.y > H - 150 ? (D.y - H + 150) / 9 : 0;
+    if (v) { const s = view.scrollTop; view.scrollTop += Math.max(-14, Math.min(14, v)); if (view.scrollTop !== s) move(); } D.roll = requestAnimationFrame(roll);
+  };
+  const end = ok => {
+    if (!D) return; const d = D; D = null; clearTimeout(d.t); cancelAnimationFrame(d.roll); if (!d.on) return;
+    list.classList.remove('sorting'); d.el.classList.remove('held'); d.hit?.classList.remove('target');
+    if (!ok || !d.hit) { d.el.style.transform = ''; return; }
+    const a = d.hit._ns(), b = d.el._ns(); if (!a.length || !b.length) return notesView();
+    const back = join(a, b), id = [...a, ...b].sort((x, y) => x.i - y.i)[0].id; notesView();
+    document.getElementById('mine-' + id)?.closest('.note').classList.add('joined'); toast('Joined into one note', 'Undo', () => { back(); notesView(); });
+  };
+  list.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.note'); if (!el || !e.isPrimary || e.button || e.target.closest('textarea,a,button') || cards().length < 2) return;
+    D = {el, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, on: false, hit: null, id: e.pointerId, mouse: e.pointerType === 'mouse'};
+    if (!D.mouse) D.t = setTimeout(lift, 320);
+  });
+  list.addEventListener('pointermove', e => {
+    if (!D || e.pointerId !== D.id) return; D.x = e.clientX; D.y = e.clientY;
+    if (D.on) return move(); if (Math.hypot(D.x - D.x0, D.y - D.y0) > (D.mouse ? 5 : 9)) D.mouse ? (list.setPointerCapture(e.pointerId), lift()) : end(false);
+  });
+  list.addEventListener('pointerup', () => end(true)); list.addEventListener('pointercancel', () => end(false));
+  list.addEventListener('touchmove', e => { if (D?.on) e.preventDefault(); }, {passive: false}); // once lifted, the finger moves the note and not the page
+  list.addEventListener('contextmenu', e => { if (D || list.classList.contains('sorting')) e.preventDefault(); });
+}
 let find = '';
 function notesView() {
   const el = $('notes'), b = books.get(location.hash.slice(7)); 
   if (b) {
-    const ns = notesOf(b.id), k = h('button', {className: 'ghost', onclick: async () => {
-      const txt = notesOf(b.id).map(n => `“${n.text}” (page ${n.page})${n.mine ? '\n' + n.mine : ''}`).join('\n\n');
+    const ns = bundles(notesOf(b.id)), at = el.dataset.book === b.id ? el.scrollTop : 0, k = h('button', {className: 'ghost', onclick: async () => {
+      const txt = bundles(notesOf(b.id)).map(v => { const [n] = v, z = v.at(-1), mine = v.map(x => x.mine).filter(Boolean).join('\n'); return `“${v.map(x => x.text).join(' ')}” (${n.page === z.page ? 'page ' + n.page : `pages ${n.page}–${z.page}`})${mine ? '\n' + mine : ''}`; }).join('\n\n');
       try { await navigator.clipboard.writeText(b.title + '\n\n' + txt); toast('Notes copied'); } catch { toast('Copying is blocked in this browser.'); } }}, 'Copy all');
     el.replaceChildren(h('header', {className: 'band nhead'}, h('div', {}, cover(b, () => read(b.id), 'Open ' + b.title), h('div', {}, h('h1', {}, plural(ns.length, 'note')), h('div', {className: 'acts'}, h('a', {className: 'ghost', href: '#notes'}, 'All books'), ns.length ? k : null)))),
-      h('div', {className: 'wrap'}, ...(ns.length ? ns.map(n => noteRow(n, b)) : [h('div', {className: 'empty', style: 'padding-block:6vh'}, h('h2', {}, 'Nothing saved from this book yet'), h('p', {}, 'While you read, swipe a sentence to the right to keep it here.'))])));
-    return;
+      h('div', {className: 'wrap', id: 'pile'}, ns.length > 1 ? h('p', {className: 'tip'}, 'Hold a note and drop it on another to join them.') : null, ...(ns.length ? ns.map(v => noteRow(v, b)) : [h('div', {className: 'empty', style: 'padding-block:6vh'}, h('h2', {}, 'Nothing saved from this book yet'), h('p', {}, 'While you read, swipe a sentence to the right to keep it here.'))])));
+    noteDrag($('pile')); el.dataset.book = b.id; el.scrollTop = at; return;
   }
  
-  const body = h('div', {className: 'wrap'}), any = [...notes.values()].some(n => books.has(n.book));
+  delete el.dataset.book; const body = h('div', {className: 'wrap'}), any = [...notes.values()].some(n => books.has(n.book));
   const fill = () => {
     const q = find.trim().toLowerCase();
-    if (q) { const hit = [...notes.values()].filter(n => books.has(n.book) && (n.text + ' ' + n.mine).toLowerCase().includes(q)); return body.replaceChildren(...(hit.length ? hit.map(n => noteRow(n, books.get(n.book))) : [h('p', {}, 'No notes match that.')])); }
+    if (q) { const hit = bundles([...notes.values()].filter(n => books.has(n.book))).filter(v => v.map(n => n.text).concat(v.map(n => n.mine)).join(' ').toLowerCase().includes(q)); return body.replaceChildren(...(hit.length ? hit.map(v => noteRow(v, books.get(v[0].book))) : [h('p', {}, 'No notes match that.')])); }
     body.replaceChildren(any ? '' : h('p', {style: 'margin-bottom:24px;max-width:60ch'}, 'While you read, swipe a sentence to the right. It is kept here, under its book.'),
-      h('div', {className: 'shelf'}, ...shelf().map(b => h('div', {}, cover(b, () => location.hash = 'notes-' + b.id, `Notes from ${b.title}`), h('p', {className: 'count'}, plural(notesOf(b.id).length, 'note'))))));
+      h('div', {className: 'shelf'}, ...shelf().map(b => h('div', {}, cover(b, () => location.hash = 'notes-' + b.id, `Notes from ${b.title}`), h('p', {className: 'count'}, noteCount(b.id))))));
   };
   el.replaceChildren(h('header', {className: 'band nhead'}, h('div', {}, h('h1', {}, 'Notes'), any ? h('form', {onsubmit: e => e.preventDefault()}, h('input', {type: 'search', id: 'find', value: find, placeholder: 'Search notes', 'aria-label': 'Search notes', oninput: e => { find = e.target.value; fill(); }})) : null)), body);
   fill();

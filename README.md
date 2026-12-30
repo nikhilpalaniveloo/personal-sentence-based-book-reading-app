@@ -3,6 +3,7 @@
 A personal book reader that shows a PDF one sentence at a time, like song lyrics.
 
 - Swipe a sentence right to save it to that book's notes, left to remove it
+- In Notes, hold a note and drop it on another to join them into one
 - Search a book, or photograph a printed page to jump to it
 - Have the book read aloud by a natural voice made on the device, with no account, key or limit
 - Works offline from the Home Screen. Books, notes and progress stay on the device; **Save a backup** puts them in one file

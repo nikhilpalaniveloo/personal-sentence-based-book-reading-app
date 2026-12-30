@@ -169,6 +169,18 @@ button.cover.held{transform:scale(1.05)}
 .note textarea{display:block;width:100%;font:inherit;color:inherit;background:#ffffff0d;border:0;border-radius:14px;padding:11px 14px;resize:none;field-sizing:content;min-height:46px}
 .note>button{font-size:24px;color:var(--clay-text);padding:0;align-self:start;margin-top:-8px}
 
+.links{display:flex;gap:22px}
+.links button{font-size:14px;color:var(--dim);padding:0}
+.tip{max-width:760px;margin:0 auto 16px;text-align:center;font-size:14px;color:var(--dim)}
+.note{position:relative;transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
+#pile .note{cursor:grab;touch-action:pan-y}
+#pile .note>.cover,#pile blockquote{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.note.held{z-index:4;transition:box-shadow .2s;background:#3a3834e6;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:var(--edge),0 26px 50px #000c;cursor:grabbing}
+.note.target{transform:scale(1.03);box-shadow:inset 0 0 0 2px var(--clay),0 12px 30px -14px #0008}
+.sorting{cursor:grabbing}
+.note.joined{animation:joined .5s cubic-bezier(.2,1.3,.4,1)}
+@keyframes joined{from{transform:scale(.94);box-shadow:inset 0 0 0 2px var(--clay)}}
+
 /* overlays */
 dialog{border:0;border-radius:26px;padding:24px;width:min(420px,calc(100vw - 32px));color:var(--ink);background:#2b2a27d9;-webkit-backdrop-filter:blur(30px) saturate(1.5);backdrop-filter:blur(30px) saturate(1.5);box-shadow:var(--edge),0 24px 70px #000b}
 dialog::backdrop{background:#0007}
